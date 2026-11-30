@@ -16,6 +16,10 @@ public static class TavernChecks
         Require(!wallet.Buy(-1, 1, out heal) && wallet.Coins == 5, "Reject invalid menu");
         wallet.Reset();
         Require(wallet.Coins == 30, "Reset money");
+        // 레벨로 최대 체력이 150이면 97에서 장국밥이 80을 다 채우고, 가득 차기 전까지는 계속 먹을 수 있다.
+        Require(wallet.Buy(1, 97, out heal, null, null, 150) && heal == 53 && wallet.Coins == 20, "Food heals up to the levelled maximum");
+        Require(wallet.Buy(0, 140, out heal, null, null, 150) && heal == 10 && !wallet.Buy(0, 150, out heal, null, null, 150) && wallet.Coins == 15, "Only a full levelled body is refused");
+        wallet.Reset();
         ShopChecks();
         foreach (var name in new[] { "rat-brown", "wolf-black", "slime-blue", "ooze-green" })
             Require(MonsterVisual.Load(name) != null, "Monster sprite loads: " + name);

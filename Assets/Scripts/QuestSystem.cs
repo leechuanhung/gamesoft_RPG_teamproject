@@ -27,7 +27,7 @@ public class QuestSystem : MonoBehaviour
     // 한양 아이의 부탁: 기존 몬스터와 아이템 시스템의 상태를 이용한다.
     const string ChildQuest = "grave_child";
     const int ChildTarget = 10, ChildHonor = 10, ChildYakgwa = 1;
-    int graveKillsAtAccept, roadAliveAtAccept;
+    int childKills;   // 부탁을 받은 뒤 무덤길에서 쓰러뜨린 요괴 수(Combat.MonsterFelled로 센다)
     HanyangTown.Person child;
     const string ChildOffer = "선비님, 북망산 무덤길에 요괴가 너무 많아서 친구들이랑 놀러 가지도 못해요. 그곳의 요괴를 열 마리만 물리쳐 주실래요?";
 
@@ -47,6 +47,7 @@ public class QuestSystem : MonoBehaviour
     void Start()
     {
         combat.Restarted += ResetQuests;
+        combat.MonsterFelled += Felled;
         combat.SideQuests = this;
         child = Array.Find(HanyangTown.People, p => p.who == HanyangTown.Who.Ai);
         Register(ChildQuest, "아이의 부탁", ChildObjective,
@@ -88,17 +89,28 @@ public class QuestSystem : MonoBehaviour
         return true;
     }
 
-    int GraveRoadAlive()
+    // 무덤길(역참 끝 StationEnd부터의 맵)에서 일반 몬스터가 쓰러질 때마다 하나씩 센다.
+    void Felled(int map)
     {
-        int count = 0;
-        int map = Maps.Index(WorldBuilder.StationEnd);
-        foreach (var mob in combat.Mobs.mobs)
-            if (mob.map == map && !mob.soldier && mob.Alive) count++;
-        return count;
+        if (IsActive(ChildQuest) && map == Maps.Index(WorldBuilder.StationEnd)) childKills++;
     }
 
-    int ChildKills => Mathf.Clamp(combat.GraveGhosts.Kills - graveKillsAtAccept
-        + roadAliveAtAccept - GraveRoadAlive(), 0, ChildTarget);
+    int ChildKills => Mathf.Min(childKills, ChildTarget);
+
+    // 아이가 좌의정의 공격에 휘말려 죽었다: 부탁은 이룰 수 없다. 체크포인트에서 아이가 살아나면 되돌린다(ChildRevived).
+    State childBeforeLost;
+    bool childLost;
+    public void ChildLost()
+    {
+        if (childLost || !quests.TryGetValue(ChildQuest, out var q) || q.state == State.Completed) return;
+        childBeforeLost = q.state; childLost = true; q.state = State.Failed;
+    }
+    public void ChildRevived()
+    {
+        if (!childLost) return;
+        childLost = false;
+        if (quests.TryGetValue(ChildQuest, out var q) && q.state == State.Failed) q.state = childBeforeLost;
+    }
 
     string ChildObjective() => ChildKills >= ChildTarget ? "한양의 아이에게 돌아가기"
         : "북망산 무덤길 요괴 처치 (" + ChildKills + "/" + ChildTarget + ")";
@@ -144,8 +156,7 @@ public class QuestSystem : MonoBehaviour
     public string AnswerChild(bool accept)
     {
         if (!accept) return "알겠어요. 나중에라도 도와주시면 좋겠어요.";
-        graveKillsAtAccept = combat.GraveGhosts.Kills;
-        roadAliveAtAccept = GraveRoadAlive();
+        childKills = 0;
         if (!TryAccept(ChildQuest)) return "다음에 다시 이야기해요.";
         return "정말요? 고마워요, 선비님! 조심해서 다녀오세요.";
     }
@@ -336,14 +347,14 @@ public class QuestSystem : MonoBehaviour
     public SideQuestSaveData Capture()
     {
         var data = new SideQuestSaveData { saved = true, ferrymanTold = ferrymanTold,
-            childKills = IsActive(ChildQuest) && combat.GraveGhosts != null ? ChildKills : 0 };
+            childKills = IsActive(ChildQuest) ? ChildKills : 0 };
         var ids = new List<string>(); var states = new List<int>();
         foreach (var pair in quests) { ids.Add(pair.Key); states.Add((int)pair.Value.state); }
         data.ids = ids.ToArray(); data.states = states.ToArray();
         return data;
     }
 
-    // 불러오기: 상태를 되살리고, 아이의 부탁은 잡은 수가 그대로 보이도록 기준을 다시 잡는다.
+    // 불러오기: 상태를 되살리고, 아이의 부탁에서 잡은 수도 그대로 되살린다.
     public void Restore(SideQuestSaveData data)
     {
         if (data == null || !data.saved || data.ids == null || data.states == null) return;
@@ -352,24 +363,20 @@ public class QuestSystem : MonoBehaviour
         ferrymanTold = data.ferrymanTold;
         for (int i = 0; i < data.ids.Length && i < data.states.Length; i++)
             if (quests.TryGetValue(data.ids[i], out var q)) q.state = (State)data.states[i];
-        if (IsActive(ChildQuest) && combat.GraveGhosts != null && combat.Mobs != null)
-        {
-            graveKillsAtAccept = combat.GraveGhosts.Kills - data.childKills;
-            roadAliveAtAccept = GraveRoadAlive();
-        }
+        childKills = IsActive(ChildQuest) ? data.childKills : 0;
     }
 
     void ResetQuests()
     {
         expanded = true;
-        graveKillsAtAccept = roadAliveAtAccept = 0;
+        childKills = 0; childLost = false;
         hutOpen = hutAsking = hutClosing = ferrymanTold = false;
         foreach (var q in quests.Values) q.state = State.Available;
     }
 
     void OnDestroy()
     {
-        if (combat != null) combat.Restarted -= ResetQuests;
+        if (combat != null) { combat.Restarted -= ResetQuests; combat.MonsterFelled -= Felled; }
         foreach (var q in quests.Values)
             if (q.marker != null) Destroy(q.marker.gameObject);
         if (markerSprite != null) Destroy(markerSprite);

@@ -63,6 +63,7 @@ public class TavernShop : NpcTalk
         for (int i = 0; i < Stalls.Length; i++)
         {
             if (i == 0 && combat.Village != null && !combat.Village.KeeperHome) continue;
+            if (i == 1 && combat.FinalBoss != null && combat.FinalBoss.Fighting) continue;   // 좌의정이 쫓아오는 동안 한양 가게는 닫는다
             if (Within(Stalls[i].at, Stalls[i].range)) return i;
         }
         return -1;
@@ -133,12 +134,12 @@ public class TavernShop : NpcTalk
             if (menu == ShopRules.BannedWhenElderDead) message = "상중이라 장국밥은 팔지 않소. 다른 것을 드시구려.";
             return;
         }
-        if (wallet.Buy(menu, combat.PlayerHealth, out restored, Progress, Mourning))
+        if (wallet.Buy(menu, combat.PlayerHealth, out restored, Progress, Mourning, combat.MaxHealth))
         {
             combat.RestoreHealth(restored);
             message = "든든히 드셨구려. 부디 남은 길도 평안히 가시오. (체력 +" + restored + ")";
         }
-        else message = combat.PlayerHealth >= Combat.MaxPlayerHealth ? "이미 기운이 넉넉하오. 음식값은 받지 않겠소." : "엽전이 모자라는구려.";
+        else message = combat.PlayerHealth >= combat.MaxHealth ? "이미 기운이 넉넉하오. 음식값은 받지 않겠소." : "엽전이 모자라는구려.";
     }
     // 주막 창을 그린다.
     void OnGUI()
@@ -197,6 +198,7 @@ public class PeddlerShop : NpcTalk
         {
             if (i == 0 && combat.Village != null && !combat.Village.PeddlerHome) continue;
             if (Away(i) || (i == Kongbat && combat.Kong != null && combat.Kong.Nearest().HasValue)) continue;
+            if (i == Hanyang && combat.FinalBoss != null && combat.FinalBoss.Fighting) continue;   // 좌의정이 쫓아오는 동안 한양 가게는 닫는다
             if (Within(Stalls[i].at, Stalls[i].range)) return i;
         }
         return -1;
@@ -387,14 +389,14 @@ public class TavernWallet
     public static readonly int[] MenuPrices = { 5, 10, 15 }, MenuHeals = { 40, 80, 100 };
     public int Coins { get; private set; } = 30;
     // 주막 음식을 산다. 성공하면 회복량을 돌려준다.
-    // `mourning`: 상중인 가게인지(기본은 노인이 죽었는지).
-    public bool Buy(int menu, int health, out int restored, QuestProgress quest = null, bool? mourning = null)
+    // `mourning`: 상중인 가게인지(기본은 노인이 죽었는지). `maxHealth`: 레벨로 늘어난 지금의 최대 체력(Combat.MaxHealth).
+    public bool Buy(int menu, int health, out int restored, QuestProgress quest = null, bool? mourning = null, int maxHealth = Combat.MaxPlayerHealth)
     {
         restored = 0;
-        if (menu < 0 || menu >= MenuPrices.Length || !ShopRules.MenuOpen(menu, quest, mourning ?? ShopRules.ElderDead(quest)) || health <= 0 || health >= Combat.MaxPlayerHealth) return false;
+        if (menu < 0 || menu >= MenuPrices.Length || !ShopRules.MenuOpen(menu, quest, mourning ?? ShopRules.ElderDead(quest)) || health <= 0 || health >= maxHealth) return false;
         int cost = ShopRules.Price(MenuPrices[menu], quest);
         if (Coins < cost) return false;
-        restored = System.Math.Min(Combat.MaxPlayerHealth - health, MenuHeals[menu]);
+        restored = System.Math.Min(maxHealth - health, MenuHeals[menu]);
         Coins -= cost;
         return true;
     }

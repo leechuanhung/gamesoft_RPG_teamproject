@@ -104,7 +104,7 @@ public class MountainPass : MonoBehaviour
         ShrineAt = Time.time;
         if (ShrineUsed) { shrineSaid = "이미 돌을 얹었습니다. 걱정은 한 번이면 족합니다."; return false; }
         ShrineUsed = true;
-        combat.RestoreHealth(Combat.MaxPlayerHealth);
+        combat.RestoreHealth(combat.MaxHealth);
         shrineSaid = "돌 하나를 얹었습니다. 지나간 이들의 걱정 위에 내 걱정도 하나.\n몸이 가벼워집니다. (체력 회복)";
         return true;
     }

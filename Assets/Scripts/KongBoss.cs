@@ -275,6 +275,7 @@ public partial class KongBoss : MonoBehaviour
         if (combat.Quest != null) combat.Quest.progress.ResolveKong(false);
         if (combat.Kong != null) combat.Kong.Release();
         combat.GainExp(Combat.KongExp);
+        combat.BossCoins(Combat.KongCoins, Feet, "깨진 독에서 요괴가 삼킨 엽전 {0}문이 쏟아졌습니다.");
         return true;
     }
 
@@ -295,6 +296,7 @@ public partial class KongBoss : MonoBehaviour
         if (combat.Quest != null) combat.Quest.progress.ResolveKong(true);
         if (combat.Kong != null) combat.Kong.Release();
         combat.GainExp(Combat.KongExp);
+        combat.BossCoins(Combat.KongCoins / 2, Feet, "독 밑바닥에서 콩쥐 집안의 엽전 {0}문이 나왔습니다.");
         return true;
     }
 

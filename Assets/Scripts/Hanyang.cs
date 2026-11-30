@@ -6,6 +6,8 @@ using UnityEngine;
 // 무당은 몇 해 전 좌의정 댁 굿에서 내린 공수("업 많은 선비가 네 목을 치리라")를 들려준다.
 // 거리 끝의 청지기가 과거 전날 밤 좌의정 댁 술자리에 선비를 청한다(Invited).
 // 상인(잡화전)과 국밥집 주모는 가게다(Shops.cs의 PeddlerShop, TavernShop). 상인의 말은 여기 Lines에 있다.
+// 좌의정이 선비를 쫓아 거리까지 나오면 그 공격에 휘말린 사람이 죽는다(Strike, 한 사람마다 선악 −10). 그러면 거리의
+// 포졸 둘과 관군이 나선다(RoadMobs.CallGuards). 싸우는 동안은 말을 걸 수 없고 가게도 닫는다.
 public class HanyangTown : NpcTalk
 {
     public enum Who { Sangin, Ai, Guard1, Mudang, Guard2, Cheongji, Yusaeng1, Yusaeng2 }
@@ -32,6 +34,19 @@ public class HanyangTown : NpcTalk
     public Who Speaking { get; private set; }
     private SpriteRenderer[] arts;
     private bool childOfferOpen;
+    // 좌의정의 공격에 휘말린 사람(포졸 둘은 관군으로 나서므로 휘말리지 않는다).
+    public const int LostHonor = 10;
+    private bool[] dead;
+    private float[] diedAt;
+    private int[] fell;   // 쓰러진 쪽: +1이면 왼쪽으로 눕는다(오른쪽에서 맞음)
+    public int Lost { get; private set; }
+    public float LostAt { get; private set; } = -1;
+    private string lastLost = "";
+    public static bool Civilian(Who who) => who != Who.Guard1 && who != Who.Guard2;
+    static int Index(Who who) => System.Array.FindIndex(People, p => p.who == who);
+    public bool IsDead(Who who) { int i = Index(who); return dead != null && i >= 0 && dead[i]; }
+    bool Fight => combat != null && combat.FinalBoss != null && combat.FinalBoss.Fighting;
+    bool GuardsOut => combat != null && combat.Mobs != null && combat.Mobs.GuardsCalled;
 
     bool Wicked => combat != null && combat.Quest != null && combat.Quest.progress.Honor < 0;
 
@@ -72,6 +87,7 @@ public class HanyangTown : NpcTalk
     {
         root = new GameObject("한양 사람들");
         arts = new SpriteRenderer[People.Length];
+        dead = new bool[People.Length]; diedAt = new float[People.Length]; fell = new int[People.Length];
         for (int i = 0; i < People.Length; i++)
         {
             var art = new GameObject(People[i].name).AddComponent<SpriteRenderer>();
@@ -84,16 +100,82 @@ public class HanyangTown : NpcTalk
         ResetTown();
     }
     void OnDestroy() { if (root != null) Destroy(root); }
-    public void ResetTown() { childOfferOpen = false; IsOpen = false; Invited = HeardProphecy = false; Page = 0; lines = null; }
+    public void ResetTown() { childOfferOpen = false; IsOpen = false; Invited = HeardProphecy = false; Page = 0; lines = null; Revive(); }
+
+    // 휘말려 죽은 사람을 되살린다(처음부터, 또는 좌의정 앞 체크포인트에서 다시 일어설 때 Combat.RestartOnRoad).
+    public void Revive()
+    {
+        if (dead == null) return;
+        for (int i = 0; i < People.Length; i++)
+        {
+            dead[i] = false; diedAt[i] = -1;
+            arts[i].transform.rotation = Quaternion.identity;
+            arts[i].transform.position = new Vector3(People[i].x, -.5f, 0);
+            arts[i].color = Color.white; arts[i].enabled = true;
+        }
+        Lost = 0; LostAt = -1;
+        var quests = GetComponent<QuestSystem>();
+        if (quests != null) quests.ChildRevived();
+    }
+
+    // `x`에서 `range` 안의 가장 가까운 살아 있는 사람의 x(없으면 null). 좌의정이 팔을 휩쓴다.
+    public float? NearestAlive(float x, float range)
+    {
+        if (dead == null) return null;
+        float? best = null;
+        for (int i = 0; i < People.Length; i++)
+        {
+            float d = Mathf.Abs(People[i].x - x);
+            if (Civilian(People[i].who) && !dead[i] && d < range && (!best.HasValue || d < Mathf.Abs(best.Value - x))) best = People[i].x;
+        }
+        return best;
+    }
+    // 좌의정의 공격이 `area`에 닿았다: 거기 선 사람은 죽는다.
+    public void Strike(Bounds area)
+    {
+        if (dead == null) return;
+        for (int i = 0; i < People.Length; i++)
+        {
+            if (!Civilian(People[i].who) || dead[i]) continue;
+            var b = arts[i].bounds;
+            if (area.Intersects(new Bounds(b.center, new Vector3(Mathf.Min(b.size.x, .8f), b.size.y, 1)))) Kill(i);
+        }
+    }
+    void Kill(int i)
+    {
+        dead[i] = true; diedAt[i] = Time.time; Lost++; LostAt = Time.time; lastLost = People[i].name;
+        float from = combat.FinalBoss != null ? combat.FinalBoss.Feet.x : combat.player.transform.position.x;
+        fell[i] = from > People[i].x ? 1 : -1;
+        if (IsOpen && Speaking == People[i].who) Close();
+        if (combat.Quest != null) combat.Quest.progress.AddHonor(-LostHonor);
+        var chest = arts[i].bounds.center;
+        JinaFx.Dots(chest, 14, new Color(.42f, .1f, .12f), 3, .5f, 0, 12);
+        JinaFx.Rise(chest, 8, new Color(.2f, .12f, .24f, .9f), .4f, 1.2f, .7f);
+        if (People[i].who == Who.Ai) { var quests = GetComponent<QuestSystem>(); if (quests != null) quests.ChildLost(); }
+        // 도성 관군이 나선다: 선악이 0 이상이면 좌의정만 치고, 음수면 그 무장으로 좌의정과 선비를 함께 친다.
+        if (combat.Mobs != null)
+        {
+            int honor = combat.Quest != null ? combat.Quest.progress.Honor : 0;
+            combat.Mobs.CallGuards(Maps.Index(People[i].x), honor < 0 ? RoadMobs.Rank(honor) : RoadMobs.AllyRank,
+                new[] { People[Index(Who.Guard1)].x, People[Index(Who.Guard2)].x });
+        }
+    }
+    // 이름 뒤의 조사(이/가).
+    static string Subject(string name)
+    {
+        char c = name[name.Length - 1];
+        return c >= '가' && c <= '힣' && (c - '가') % 28 != 0 ? "이" : "가";
+    }
 
     // 가장 가까운 사람 번호(없으면 -1).
     public int Near()
     {
-        if (combat == null) return -1;
+        if (combat == null || Fight) return -1;   // 좌의정과 싸우는 동안은 말을 걸지 않는다
         var p = combat.player.transform.position;
         int best = -1; float bestD = TalkRange;
         for (int i = 0; i < People.Length; i++)
         {
+            if ((dead != null && dead[i]) || (!Civilian(People[i].who) && GuardsOut)) continue;
             float d = Mathf.Abs(p.x - People[i].x);
             if (d < bestD && p.y < 1.8f) { bestD = d; best = i; }
         }
@@ -157,6 +239,8 @@ public class HanyangTown : NpcTalk
         float px = combat.player.transform.position.x;
         for (int i = 0; i < arts.Length; i++)
         {
+            if (!Civilian(People[i].who)) arts[i].enabled = !GuardsOut;   // 포졸은 관군으로 나섰다
+            if (dead != null && dead[i]) { DrawFallen(i); continue; }
             bool near = Mathf.Abs(px - People[i].x) < 5;
             int look = near ? (px >= People[i].x ? 1 : -1) : People[i].native;
             arts[i].flipX = look != People[i].native;
@@ -164,10 +248,20 @@ public class HanyangTown : NpcTalk
         }
     }
 
+    // 쓰러지는 사람: 맞은 쪽 반대로 기울어 눕고 빛이 바랜다(부모 크기가 1이라 돌려도 찌그러지지 않는다).
+    void DrawFallen(int i)
+    {
+        float k = Mathf.Clamp01((Time.time - diedAt[i]) / .4f), lean = 90 * k * k;
+        arts[i].transform.rotation = Quaternion.Euler(0, 0, lean * fell[i]);
+        arts[i].transform.position = new Vector3(People[i].x, -.5f + .28f * Mathf.Sin(lean * Mathf.Deg2Rad), 0);
+        arts[i].color = Color.Lerp(Color.white, Color.gray, k);
+    }
+
     void OnGUI()
     {
         if (combat == null || combat.PlayerHealth <= 0) return;
         KoreanUI.Apply();
+        if (LostAt >= 0 && Time.time - LostAt < 3f) JinaUI.Toast(lastLost + Subject(lastLost) + " 좌의정의 공격에 휘말려 쓰러졌습니다. (선악 −" + LostHonor + ")");
         if (IsOpen && lines != null)
         {
             int i = System.Array.FindIndex(People, p => p.who == Speaking);

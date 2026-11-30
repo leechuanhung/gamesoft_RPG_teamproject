@@ -19,7 +19,13 @@ public static partial class JinaPlayChecks
         var misut=JinaItems.Get("misutgaru");
         Check(!misut.Use(combat,out said) && combat.PlayerHealth==Combat.MaxPlayerHealth,"Food is kept at full health");
         Set(combat,"<PlayerHealth>k__BackingField",10);
-        Check(JinaItems.Get("cheongsimhwan").Use(combat,out said) && combat.PlayerHealth==70,"Cheongsimhwan heals sixty");
+        Check(JinaItems.Get("cheongsimhwan").Use(combat,out said) && combat.PlayerHealth==90,"Cheongsimhwan heals eighty");
+        // Levelled up, food heals past the base hundred, up to the new maximum, and only then is kept.
+        Set(combat,"<Level>k__BackingField",11); Set(combat,"<PlayerHealth>k__BackingField",97);
+        Check(combat.MaxHealth==150 && misut.Use(combat,out said) && combat.PlayerHealth==97+misut.amount,"Food heals from the current health");
+        Set(combat,"<PlayerHealth>k__BackingField",140);
+        Check(misut.Use(combat,out said) && combat.PlayerHealth==150 && !misut.Use(combat,out said),"Food tops up to the levelled maximum, then is kept");
+        Set(combat,"<Level>k__BackingField",1);
         Set(combat,"<PlayerHealth>k__BackingField",Combat.MaxPlayerHealth);
         combat.AddArrows(-12);
         Check(JinaItems.Get("arrows").Use(combat,out said) && combat.Arrows==ShopRules.MaxArrows-7,"An arrow bundle refills the quiver");
@@ -134,12 +140,12 @@ public static partial class JinaPlayChecks
         // Water ghosts: tinted blue, rise again each time he comes back, and the tenth felled frees the keepsake.
         combat.Restart();
         var river=combat.River; var bag=JinaItems.Inventory;
-        Check(river.mobs.Count==3 && river.mobs[0].visual.tint!=Color.white && combat.Camp.mobs[0].visual.tint==Color.white,"Three water ghosts, drawn blue");
+        Check(river.mobs.Count==4 && river.mobs[0].visual.tint!=Color.white && combat.Camp.mobs[0].visual.tint==Color.white,"Four water ghosts, drawn blue");
         for(int round=0;round<4;round++)
         {
             player.position=new Vector3(WorldBuilder.Spawn.x,player.position.y,0); Call(river);
             player.position=new Vector3(WorldBuilder.Ferryman.x,player.position.y,0); Call(river);
-            Check(river.Remaining==3,"The water ghosts rise again on coming back, round "+round);
+            Check(river.Remaining==4,"The water ghosts rise again on coming back, round "+round);
             foreach(var m in river.mobs) if(combat.RiverFelled<Combat.KeepsakeAt) river.Hit(m,Camp.GhostHealth+m.defense);
         }
         Check(combat.RiverFelled==Combat.KeepsakeAt && bag.GetQuantity(JinaItems.Keepsake)==1 && combat.KeepsakeFreedAt>=0,"The tenth frees the drowned mother's keepsake");

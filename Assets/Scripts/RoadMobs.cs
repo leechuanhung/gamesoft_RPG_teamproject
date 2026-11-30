@@ -16,16 +16,16 @@ public class RoadMobs : MonoBehaviour
     public enum Kind { Wisp, Brute, Blade, Bow }
 
     // ── 능력치 ──
-    // 역참·무덤길(후반)의 몬스터라 들판 유령(30·10·2)보다 세다. 도깨비불은 약하지만 빠르고, 두억시니는 단단하고 아프다.
-    public const int WispHealth = 30, WispAttack = 12, WispDefense = 3;
-    public const int BruteHealth = 70, BruteAttack = 18, BruteDefense = 5;
+    // 역참·무덤길(후반)의 몬스터. 도깨비불은 무르고 덜 아프지만 빠르고, 두억시니는 단단하고 아프다.
+    public const int WispHealth = 20, WispAttack = 7, WispDefense = 1;
+    public const int BruteHealth = 60, BruteAttack = 15, BruteDefense = 4;
     // 관군 무장 단계별 체력·공격력·방어력(1~3). 선비 공격력에서 방어력만큼 덜 들어간다.
     public static readonly int[] SoldierHealth = { 0, 35, 45, 60 }, SoldierAttack = { 0, 8, 13, 18 }, SoldierDefense = { 0, 0, 2, 4 };
     // 선악에 따른 관군 무장 단계: 0 이상이면 0(오지 않음), −1~−29 → 1, −30~−59 → 2, −60 이하 → 3.
     public static int Rank(int honor) => honor >= 0 ? 0 : honor > -30 ? 1 : honor > -60 ? 2 : 3;
     // 무리 구성(칼병, 활병): 단계가 높을수록 많다.
     public static (int blades, int bows) Squad(int rank) => rank <= 0 ? (0, 0) : rank == 1 ? (1, 1) : rank == 2 ? (2, 1) : (2, 2);
-    public const float WispSpeed = 2.4f, WispDash = 9f, WispDashLength = .45f, WispWindup = .55f, WispCooldown = 1.5f;
+    public const float WispSpeed = 2.4f, WispDash = 9f, WispDashLength = .45f, WispWindup = .8f, WispCooldown = 2.4f;
     public const float BruteSpeed = 1.3f, BruteWindup = .7f, BruteCooldown = 1.7f, BruteReach = 1.9f;
     public const float SoldierSpeed = 2.0f, BladeReach = 1.6f, BowNear = 3.5f, BowFar = 8.5f, ArrowSpeed = 10f;
     public const float Sight = 10f, DownLength = 1.4f;
@@ -54,6 +54,7 @@ public class RoadMobs : MonoBehaviour
         public int facing = -1;
         public Vector2 dash;
         public bool soldier, leaving, struck, walkingNow, witness;
+        public bool guard, foe;   // 도성 관군(CallGuards), 그중 선악이 음수일 때 선비를 노리는 쪽
         public float lastWalk;
         public bool Alive => hp > 0;
         public bool Flying => kind == Kind.Wisp;
@@ -62,7 +63,7 @@ public class RoadMobs : MonoBehaviour
             : kind == Kind.Brute ? new Bounds(pos + Vector3.up * .85f, new Vector3(1.4f, 1.7f, 1)) : new Bounds(pos + Vector3.up * .9f, new Vector3(.9f, 1.8f, 1));
     }
     public readonly List<Mob> mobs = new List<Mob>();
-    class Arrow { public SpriteRenderer art; public Vector2 pos, dir; public float left; public int attack; }
+    class Arrow { public SpriteRenderer art; public Vector2 pos, dir; public float left; public int attack; public bool atBoss; }
     readonly List<Arrow> arrows = new List<Arrow>();
     readonly HashSet<int> squads = new HashSet<int>();
     // 관군이 나타나며 외친 말과 그 시각.
@@ -86,6 +87,7 @@ public class RoadMobs : MonoBehaviour
         foreach (var m in mobs) if (m.art != null) Destroy(m.art.gameObject);
         mobs.Clear(); squads.Clear(); ClearArrows();
         ShoutAt = -1; shouter = null; lastMap = -1;
+        GuardsCalled = guardsHostile = false;
         foreach (var (kind, x) in Wilds)
         {
             int map = Maps.Index(x);
@@ -98,6 +100,7 @@ public class RoadMobs : MonoBehaviour
         for (int i = mobs.Count - 1; i >= 0; i--)
             if (mobs[i].soldier) { if (mobs[i].art != null) Destroy(mobs[i].art.gameObject); mobs.RemoveAt(i); }
         squads.Clear(); ClearArrows(); ShoutAt = -1; shouter = null; lastMap = -1;
+        GuardsCalled = guardsHostile = false;
     }
 
     Mob Add(Kind kind, int rank, float x, int map, float left, float right, bool soldier)
@@ -157,6 +160,69 @@ public class RoadMobs : MonoBehaviour
     {
         foreach (var m in mobs) if (m.soldier && m.map == map && m.Alive) { m.leaving = true; m.windup = -1; }
     }
+    // ── 도성 관군 ──
+    // 좌의정이 한양 사람을 해치면 거리의 포졸 둘과 관군 한 무리가 나선다(HanyangTown.Kill). 선악이 0 이상이면 좌의정만 치고
+    // 선비는 건드리지 않는다. 음수면(싸우는 중에 음수가 되면 그 즉시 외치고) 절반은 선비를 친다(foe).
+    // 좌의정에게는 피해가 절반만 들어가고(FinalBoss.SoldierHit), 좌의정의 공격에 닿으면 한 방에 쓰러진다(StruckByBoss).
+    public bool GuardsCalled { get; private set; }
+    bool guardsHostile;
+    public bool GuardsHostile => guardsHostile;
+    public const int AllyRank = 2;   // 선악이 0 이상일 때 오는 무리의 무장
+    public const string GuardsAlly = "요괴가 도성에 들었다! 백성을 지켜라! 선비는 건드리지 말고 저 괴물을 쳐라!";
+    public const string GuardsFoe = "요괴를 끌고 와 도성을 피로 물들인 게 저 선비다! 요괴도 선비도 함께 쳐라!";
+    public const string GuardsTurn = "또 백성이 죽었다! 저 선비가 요괴를 끌고 왔다, 둘 다 베어라!";
+    bool Hostile => combat != null && combat.Quest != null && combat.Quest.progress.Honor < 0;
+    bool BossFighting => combat != null && combat.FinalBoss != null && combat.FinalBoss.Fighting;
+    // 선비 편인 도성 관군: 선비의 칼과 화살이 닿지 않는다.
+    bool Ally(Mob m) => m.guard && !guardsHostile;
+    // `map`: 사람이 죽은 맵(그 맵에서 선비 반대편 끝으로 무리가 들어온다), `rank`: 무리의 무장, `posts`: 포졸 자리(칼, 활 순).
+    public bool CallGuards(int map, int rank, float[] posts)
+    {
+        if (GuardsCalled || combat == null) return false;
+        GuardsCalled = true;
+        guardsHostile = Hostile;
+        rank = Mathf.Clamp(rank, 1, 3);
+        float left = WorldBuilder.GraveEnd + .8f, right = WorldBuilder.ManorEnd - 1.5f;
+        var area = Maps.All[map];
+        float px = combat.player.transform.position.x;
+        bool fromRight = px < (area.left + area.right) / 2;
+        float edge = fromRight ? area.right - .5f : area.left + .5f, step = fromRight ? -1.1f : 1.1f;
+        var (blades, bows) = Squad(rank);
+        var called = new List<Mob>();
+        for (int i = 0; i < blades + bows; i++) called.Add(Add(i < blades ? Kind.Blade : Kind.Bow, rank, edge + step * i, map, left, right, true));
+        // 거리를 지키던 포졸은 그 자리에서 나선다(같은 1단계 그림).
+        if (posts != null)
+            for (int i = 0; i < posts.Length; i++) called.Add(Add(i % 2 == 0 ? Kind.Blade : Kind.Bow, 1, posts[i], Maps.Index(posts[i]), left, right, true));
+        for (int i = 0; i < called.Count; i++) { called[i].guard = true; called[i].foe = i % 2 == 1; called[i].ready = Time.time + .6f; }
+        shouter = called[0]; ShoutAt = Time.time; Shout = guardsHostile ? GuardsFoe : GuardsAlly;
+        return true;
+    }
+    // 좌의정의 공격에 닿은 도성 관군은 한 방에 쓰러진다(엽전·경험치 없음).
+    public void StruckByBoss(Bounds area)
+    {
+        foreach (var m in mobs)
+        {
+            if (!m.guard || !m.Alive || m.leaving || !area.Intersects(m.Body)) continue;
+            m.hp = 0; m.downAt = m.hurtAt = Time.time; m.windup = m.strikeUntil = -1;
+            JinaItems.ForgetMob(m);
+            GameAudio.Play(GameAudio.Sfx.MobDie);
+            JinaFx.Hit(m.Body.center, BossFighting && combat.FinalBoss.Feet.x < m.pos.x ? 1 : -1, new Color(1, .92f, .72f));
+            JinaFx.Dust(m.pos, 0, 1);
+        }
+    }
+    // 좌의정이 쓰러지면 도성 관군도 물러난다.
+    public void DisbandGuards()
+    {
+        foreach (var m in mobs) if (m.guard && m.Alive) { m.leaving = true; m.windup = -1; }
+    }
+    // 관군의 타격이 닿았다: 좌의정 또는 선비.
+    void Strike(bool atBoss, int attack, float from)
+    {
+        if (atBoss) { if (BossFighting) combat.FinalBoss.SoldierHit(attack, from); }
+        else combat.HurtPlayer(attack);
+    }
+    Bounds TargetBox(bool atBoss) => atBoss && BossFighting ? combat.FinalBoss.HurtBox : PlayerBox;
+
     public int SoldiersAlive(int map) { int n = 0; foreach (var m in mobs) if (m.soldier && m.map == map && m.Alive && !m.leaving && !m.witness) n++; return n; }
     public int Alive(int map) { int n = 0; foreach (var m in mobs) if (m.map == map && m.Alive) n++; return n; }
 
@@ -164,12 +230,12 @@ public class RoadMobs : MonoBehaviour
     public bool Slash(Bounds area, int damage = Combat.SwordDamage)
     {
         bool landed = false;
-        foreach (var m in mobs) if (m.Alive && !m.leaving && !m.witness && area.Intersects(m.Body)) { Hit(m, damage); landed = true; }
+        foreach (var m in mobs) if (m.Alive && !m.leaving && !m.witness && !Ally(m) && area.Intersects(m.Body)) { Hit(m, damage); landed = true; }
         return landed;
     }
     public void Hit(Mob m, int damage)
     {
-        if (m == null || !m.Alive) return;
+        if (m == null || !m.Alive || Ally(m)) return;
         int before = m.hp;
         m.hp = Mathf.Max(0, m.hp - Combat.CalcDamage(damage + (combat != null ? combat.BonusAttack : 0), JinaItems.RopeDefense(m, m.defense, combat)));
         m.hurtAt = Time.time;
@@ -189,6 +255,8 @@ public class RoadMobs : MonoBehaviour
         GameAudio.Play(m.kind == Kind.Wisp ? GameAudio.Sfx.GhostDie : GameAudio.Sfx.MobDie);
         JinaItems.ForgetMob(m);
         if (!m.soldier) JinaItems.RollDrops(m.pos);
+        if (!m.soldier && combat != null) combat.FellMonster(m.pos.x);
+        if (!m.soldier) Weapon.RollDrops(combat, at, true);
         JinaFx.Stop(.07f);
         if (m.kind == Kind.Wisp) JinaFx.Dots(at, 14, new Color(.6f, .85f, 1), 3, .5f);
         else JinaFx.Dust(m.pos, 0, m.kind == Kind.Brute ? 1.4f : 1);
@@ -201,7 +269,7 @@ public class RoadMobs : MonoBehaviour
         Mob best = null; distance = float.PositiveInfinity;
         foreach (var m in mobs)
         {
-            if (!m.Alive || m.leaving || m.witness) continue;
+            if (!m.Alive || m.leaving || m.witness || Ally(m)) continue;
             float d = Combat.ArrowHitDistance(m.Body, origin, direction, step);
             if (d < distance) { distance = d; best = m; }
         }
@@ -221,6 +289,17 @@ public class RoadMobs : MonoBehaviour
         }
         var p = combat.player.transform.position;
         float dt = Time.deltaTime;
+        // 도성 관군: 싸우는 중에 선악이 음수가 되면 그 즉시 외치고 선비에게도 덤빈다.
+        if (GuardsCalled)
+        {
+            bool hostile = Hostile;
+            if (hostile && !guardsHostile)
+            {
+                var first = mobs.Find(g => g.guard && g.Alive && !g.leaving);
+                if (first != null) { shouter = first; ShoutAt = Time.time; Shout = GuardsTurn; }
+            }
+            guardsHostile = hostile;
+        }
         for (int i = mobs.Count - 1; i >= 0; i--)
         {
             var m = mobs[i];
@@ -236,12 +315,16 @@ public class RoadMobs : MonoBehaviour
             if (m.leaving) { Leave(m, dt); if (m.art == null) { mobs.RemoveAt(i); continue; } Draw(m); continue; }
             if (m.witness) { Witness(m, p, dt); Draw(m); continue; }
             bool here = combat.Maps == null || (Maps.Index(p.x) == m.map && !combat.Maps.Travelling);
+            // 도성 관군은 좌의정을 노린다(선악이 음수면 절반은 선비를). 노릴 것이 없으면 제자리로 돌아간다.
+            bool atBoss = m.guard && BossFighting && !(guardsHostile && m.foe);
+            var aim = atBoss ? combat.FinalBoss.Feet : p;
+            if (m.guard) here = (atBoss || guardsHostile) && (combat.Maps == null || !combat.Maps.Travelling) && Mathf.Abs(aim.x - m.pos.x) < Sight + 4;
             switch (m.kind)
             {
                 case Kind.Wisp: Wisp(m, p, here, dt); break;
                 case Kind.Brute: Brute(m, p, here, dt); break;
-                case Kind.Blade: Blade(m, p, here, dt); break;
-                case Kind.Bow: Bow(m, p, here, dt); break;
+                case Kind.Blade: Blade(m, aim, atBoss, here, dt); break;
+                case Kind.Bow: Bow(m, aim, atBoss, here, dt); break;
             }
             Draw(m);
         }
@@ -302,13 +385,17 @@ public class RoadMobs : MonoBehaviour
         {
             if (Time.time < m.windup) return;
             m.windup = -1; m.struck = false;
-            m.dash = ((Vector2)(target - m.pos)).normalized * WispDash;
             m.strikeUntil = Time.time + WispDashLength;
-            Face(m, p.x);
             return;
         }
         var delta = target - m.pos;
-        if (here && delta.magnitude < 4f && Time.time >= m.ready) { m.windup = Time.time + WispWindup; Face(m, p.x); return; }
+        // 빛을 모으기 시작할 때 날아들 쪽을 정한다: 모으는 동안 비켜서면 피할 수 있다.
+        if (here && delta.magnitude < 4f && Time.time >= m.ready)
+        {
+            m.windup = Time.time + WispWindup; Face(m, p.x);
+            m.dash = ((Vector2)delta).normalized * WispDash;
+            return;
+        }
         // 보이면 선비 머리 위 앞쪽으로, 아니면 제자리로 떠간다.
         var goal = here && delta.magnitude < Sight ? target + new Vector3(-Mathf.Sign(delta.x) * 2.4f, 1.4f, 0) : new Vector3(m.home, 1.6f, 0);
         var step = Vector3.MoveTowards(m.pos, goal, WispSpeed * dt);
@@ -338,12 +425,13 @@ public class RoadMobs : MonoBehaviour
         else Walk(m, m.home, BruteSpeed * .6f, dt);
     }
 
-    void Blade(Mob m, Vector3 p, bool here, float dt)
+    // `p`: 노리는 것의 발(선비, 도성 관군이면 좌의정일 수도 있다. `atBoss`).
+    void Blade(Mob m, Vector3 p, bool atBoss, bool here, float dt)
     {
         if (m.strikeUntil >= 0)
         {
             // 찌르듯 앞으로 내딛는다.
-            if (!m.struck && new Bounds(m.pos + new Vector3(m.facing * .95f, .9f, 0), new Vector3(1.5f, 1.2f, 1)).Intersects(PlayerBox)) { combat.HurtPlayer(m.attack); m.struck = true; }
+            if (!m.struck && new Bounds(m.pos + new Vector3(m.facing * .95f, .9f, 0), new Vector3(1.5f, 1.2f, 1)).Intersects(TargetBox(atBoss))) { Strike(atBoss, m.attack, m.pos.x); m.struck = true; }
             if (Time.time >= m.strikeUntil) { m.strikeUntil = -1; m.ready = Time.time + 1.0f; }
             return;
         }
@@ -362,7 +450,7 @@ public class RoadMobs : MonoBehaviour
         if (here) Face(m, p.x);
     }
 
-    void Bow(Mob m, Vector3 p, bool here, float dt)
+    void Bow(Mob m, Vector3 p, bool atBoss, bool here, float dt)
     {
         if (m.strikeUntil >= 0) { if (Time.time >= m.strikeUntil) { m.strikeUntil = -1; m.ready = Time.time + 1.5f; } return; }
         if (m.windup >= 0)
@@ -370,7 +458,7 @@ public class RoadMobs : MonoBehaviour
             Face(m, p.x);
             if (Time.time < m.windup) return;
             m.windup = -1; m.strikeUntil = Time.time + .35f;
-            Loose(m, p);
+            Loose(m, p, atBoss);
             return;
         }
         float dx = p.x - m.pos.x, d = Mathf.Abs(dx);
@@ -381,16 +469,16 @@ public class RoadMobs : MonoBehaviour
         if (d <= BowFar + .5f && Time.time >= m.ready) m.windup = Time.time + BowDraw(m.rank);
     }
 
-    // 관군의 화살: 선비 가슴을 향해 곧게 난다. 땅과 벽에 꽂히고 한 방향 발판은 지난다.
-    void Loose(Mob m, Vector3 p)
+    // 관군의 화살: 선비(또는 좌의정) 가슴을 향해 곧게 난다. 땅과 벽에 꽂히고 한 방향 발판은 지난다.
+    void Loose(Mob m, Vector3 p, bool atBoss)
     {
         var from = (Vector2)(m.pos + new Vector3(m.facing * .55f, 1.15f, 0));
-        var to = (Vector2)(p + Vector3.up * .3f);
+        var to = (Vector2)(p + Vector3.up * (atBoss ? 1.8f : .3f));
         var art = new GameObject("관군 화살").AddComponent<SpriteRenderer>();
         art.sprite = JinaArt.PropCentred("soldier_arrow");
         art.sortingOrder = 6;
         var dir = (to - from).normalized;
-        arrows.Add(new Arrow { art = art, pos = from, dir = dir, left = 13, attack = m.attack });
+        arrows.Add(new Arrow { art = art, pos = from, dir = dir, left = 13, attack = m.attack, atBoss = atBoss });
         art.transform.position = from;
         art.transform.rotation = Quaternion.Euler(0, 0, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg);
     }
@@ -403,7 +491,7 @@ public class RoadMobs : MonoBehaviour
             bool done = false;
             foreach (var hit in Physics2D.RaycastAll(a.pos, a.dir, step, 1 << 8))
                 if (!hit.collider.usedByEffector) { done = true; JinaFx.Dots(hit.point, 4, new Color(.7f, .6f, .46f), 2, .25f); break; }
-            if (!done && Combat.ArrowHitDistance(PlayerBox, a.pos, a.dir, step) <= step) { combat.HurtPlayer(a.attack); done = true; }
+            if (!done && (!a.atBoss || BossFighting) && Combat.ArrowHitDistance(TargetBox(a.atBoss), a.pos, a.dir, step) <= step) { Strike(a.atBoss, a.attack, a.pos.x); done = true; }
             a.pos += a.dir * step; a.left -= step;
             if (done || a.left <= 0) { Destroy(a.art.gameObject); arrows.RemoveAt(i); continue; }
             a.art.transform.position = a.pos;
@@ -475,7 +563,7 @@ public class RoadMobs : MonoBehaviour
         foreach (var m in mobs)
         {
             if (!m.Alive || m.leaving || m.witness || m.art == null) continue;
-            JinaUI.MobBar(new Vector3(m.pos.x, m.Body.max.y + .3f, 0), (float)m.hp / m.max, m.soldier ? new Color(.86f, .52f, .16f) : new Color(.82f, .2f, .17f),
+            JinaUI.MobBar(new Vector3(m.pos.x, m.Body.max.y + .3f, 0), (float)m.hp / m.max, Ally(m) ? new Color(.3f, .6f, .9f) : m.soldier ? new Color(.86f, .52f, .16f) : new Color(.82f, .2f, .17f),
                 Name(m) + (m.soldier ? " · " + m.rank + "단계" : ""), m.soldier ? new Color(1, .82f, .6f) : m.kind == Kind.Wisp ? new Color(.7f, .9f, 1) : new Color(.86f, .84f, .92f), m.art.GetInstanceID());
         }
     }

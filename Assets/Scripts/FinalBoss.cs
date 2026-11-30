@@ -11,6 +11,8 @@ using UnityEngine;
 // 대화가 끝나면 어둑시니 좌의정으로 변한다(띠, 카메라, 얼굴이 지워지고 검은 형체가 부풀고 번쩍, 포효, 이름 카드).
 // 선악이 음수면 관군이 "내 그럴 줄 알았다"며 몰려와 선비를 치고(RoadMobs.CallSquad), 0 이상이면 들어왔다가
 // "저런 선비가 역모일 리 없다"며 물러난다. 쓰러뜨리면 +10. 싸움(이동, 공격, 던지는 것)은 FinalBoss.Fight.cs.
+// 선비를 쫓아 한양 거리까지 나오면 공격에 휘말린 사람이 죽고(선악 −10) 도성 관군이 나선다: 선악이 0 이상이면 좌의정만,
+// 음수면(싸우는 중에 음수가 되어도) 좌의정과 선비를 함께 친다(RoadMobs.CallGuards).
 public partial class FinalBoss : MonoBehaviour
 {
     public Combat combat;
@@ -192,21 +194,31 @@ public partial class FinalBoss : MonoBehaviour
     public bool Damage(int amount)
     {
         if (!Fighting) return false;
+        Hurt(Combat.CalcDamage(amount + combat.BonusAttack, Defense), PlayerX < Feet.x ? 1 : -1, Color.white);
+        return true;
+    }
+    // 도성 관군의 타격: 좌의정에게는 관군의 피해가 절반만 들어간다. `from`: 친 관군의 x.
+    public void SoldierHit(int attack, float from)
+    {
+        if (!Fighting) return;
+        Hurt(SoldierDamage(attack), from < Feet.x ? 1 : -1, new Color(1, .82f, .6f));
+    }
+    public static int SoldierDamage(int attack) => Mathf.Max(1, Combat.CalcDamage(attack, Defense) / 2);
+    void Hurt(int damage, int away, Color number)
+    {
         int before = Health;
-        Health = Mathf.Max(0, Health - Combat.CalcDamage(amount + combat.BonusAttack, Defense));
+        Health = Mathf.Max(0, Health - damage);
         HitAt = Time.time;
         var at = Feet + new Vector3(0, 2.2f * Size, 0);
-        int away = PlayerX < Feet.x ? 1 : -1;
         JinaFx.Hit(at, away, new Color(1, .9f, .9f), 1.4f);
-        JinaFx.Number(at + Vector3.up * .9f + Vector3.right * Random.Range(-.3f, .3f), before - Health, Color.white, 22);
+        JinaFx.Number(at + Vector3.up * .9f + Vector3.right * Random.Range(-.3f, .3f), before - Health, number, 22);
         if (before > MaxHealth / 2 && Health <= MaxHealth / 2) Enrage();
-        if (Health > 0) return true;
+        if (Health > 0) return;
         Now = Phase.Slain; DownAt = Time.time;
         JinaFx.Stop(.2f); View.Shake(.26f, .7f);
         EndFight();
         if (combat.Quest != null) combat.Quest.progress.ResolveFinal();
-        if (combat.Mobs != null) combat.Mobs.Disband(Maps.Index(Home));
-        return true;
+        if (combat.Mobs != null) { combat.Mobs.Disband(Maps.Index(Home)); combat.Mobs.Disband(Maps.Index(Feet.x)); combat.Mobs.DisbandGuards(); }
     }
 
     // ---- 모습 ----

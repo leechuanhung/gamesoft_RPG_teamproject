@@ -30,6 +30,10 @@ public partial class Combat : MonoBehaviour
     // 쓰러뜨린 것이 무엇이었는지 알리는 글. {0} 자리에 엽전 수가 들어간다.
     public string CoinsNote { get; private set; } = DefaultCoinsNote;
     public const string DefaultCoinsNote = "쓰러진 망령이 엽전 {0}문을 떨어뜨렸습니다.";
+    // 일반 몬스터(유령·도깨비불·두억시니)가 쓰러질 때, 쓰러진 맵 번호(Maps.All). 퀘스트가 처치 수를 센다(QuestSystem).
+    //   몬스터는 2초 뒤 되살아나므로 "살아 있는 수"로 세면 처치가 도로 줄어든다. 그래서 쓰러지는 순간을 받는다.
+    public event System.Action<int> MonsterFelled;
+    public void FellMonster(float x) => MonsterFelled?.Invoke(Maps.Index(x));
     public void FindCoins(int amount, string note = DefaultCoinsNote) { if (Tavern == null) return; Tavern.wallet.Earn(amount); CoinsFound = amount; CoinsFoundAt = Time.time; CoinsNote = note; }
     // ── 보스(도깨비) 능력치 ──
     public const int EnemyMaxHealth = 200;
@@ -207,7 +211,7 @@ public partial class Combat : MonoBehaviour
         if (!RoadCheckpoint.HasValue) { Restart(); return; }
         JinaItems.ClearEffects();
         var save = RoadCheckpoint.Value;
-        PlayerHealth = MaxPlayerHealth;
+        PlayerHealth = MaxHealth;
         nextAttack = slashUntil = invulnerableUntil = hitFlashUntil = 0;
         playerImpactAt = -1;
         PlayerDownAt = PlayerHurtAt = WardBrokeAt = CoinsFoundAt = -1;
@@ -221,6 +225,7 @@ public partial class Combat : MonoBehaviour
         if (Quest != null) Quest.progress.RewindRoad(save.honor);
         if (Mobs != null) Mobs.ClearSoldiers();
         if (FinalBoss != null) FinalBoss.ResetBoss();
+        if (Town != null) Town.Revive();   // 좌의정에게 휘말렸던 한양 사람들도 그 전으로
         if (playerVisual != null) playerVisual.ResetPose();
         if (Maps != null) Maps.Jump();
         RevivedOnRoadAt = Time.time;
@@ -230,7 +235,7 @@ public partial class Combat : MonoBehaviour
     public bool Paused => SettingsPauseActive || (SideQuests != null && SideQuests.IsDialogOpen) || (Puzzles != null && Puzzles.IsOpen) || (KongBoss != null && KongBoss.Cutscene) || (FinalBoss != null && FinalBoss.Cutscene) || (Town != null && Town.IsOpen) || (Intro != null && Intro.IsPlaying) || (Ending != null && Ending.Active) || (Encounter != null && Encounter.Playing) || (BossTalk != null && BossTalk.IsOpen) || (Quest != null && Quest.IsDialogOpen) || (Tavern != null && Tavern.IsOpen) || (Peddler != null && Peddler.IsOpen) || (Ferry != null && Ferry.IsOpen) || (Kong != null && Kong.IsOpen) || (Stay != null && Stay.Playing) || (Lore != null && Lore.WispAsking) || InventoryPauseActive;
     public void SetPlayerHealthFromSave(int health)
     {
-        PlayerHealth = Mathf.Clamp(health, 0, MaxPlayerHealth);
+        PlayerHealth = Mathf.Clamp(health, 0, MaxHealth);
         if (PlayerHealth > 0) PlayerDownAt = -1;
         else PlayerDownAt = Time.time;
     }

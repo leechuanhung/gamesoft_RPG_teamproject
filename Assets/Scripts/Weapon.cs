@@ -21,6 +21,7 @@ public class Weapon : MonoBehaviour
         public string art;        // 전용 그림 경로 (없으면 환도 그림)
         public Vector2 grip;      // 그림에서 손잡이를 쥐는 점(픽셀, 왼쪽 아래 기준)
         public float dropChance;  // 들판 몹이 떨어뜨릴 확률 (0이면 안 떨어뜨림, .05f = 5%)
+        public float lateDropChance; // 한양 가는 길(역참·무덤길)의 몹이 떨어뜨릴 확률 (0이면 dropChance)
         public string sheathedArt; // 검집에 꽂았을 때 그림 (없으면 art 그대로)
         public int[] comboDamage;     // 콤보 무기: 1·2·3타 데미지 (없으면 damage)
         public float comboInterval;   // 콤보 무기: 한 타마다 걸리는 시간(초) (0이면 환도 기본값)
@@ -45,10 +46,10 @@ public class Weapon : MonoBehaviour
         // 활: 데미지 10 / 스테미너 6 / 0.65초마다
         ["bow"] = new Stats { id = "bow", name = "활", ranged = true,
             damage = Combat.ArrowDamage, stamina = 6, interval = .65f, hitDelay = SeonbiVisual.BowReleaseDelay, carryScale = 1f, dropChance = 0},
-        // 벽조궁: 번개 맞은 대추나무로 만든 활. 데미지 = 활의 1.5배(15) / 스테미너 6 / 0.65초마다 / 들판 몹 3% 드랍
+        // 벽조궁: 번개 맞은 대추나무로 만든 활. 데미지 = 활의 1.5배(15) / 스테미너 6 / 0.65초마다 / 들판 몹 3%, 후반 몹 6% 드랍
         ["byeokjogung"] = new Stats { id = "byeokjogung", name = "벽조궁", ranged = true,
             damage = Combat.ArrowDamage * 3 / 2, stamina = 6, interval = .65f, hitDelay = SeonbiVisual.BowReleaseDelay,
-            carryScale = 1f, dropChance = .03f, bowArt = "04_Weapons/byeokjo_bow" },
+            carryScale = 1f, dropChance = .03f, lateDropChance = .06f, bowArt = "04_Weapons/byeokjo_bow" },
          // 사인검: 환도보다 조금 강함. 1타 7, 2타 12, 3타 16 / 나머지는 환도와 같음
         //   퀘스트 보상 전용(드랍 없음) / 악행 20 이상이면 장착 불가
         ["saingeom"] = new Stats { id = "saingeom", name = "사인검", combo = true,
@@ -60,10 +61,10 @@ public class Weapon : MonoBehaviour
         ["dagger"] = new Stats { id = "dagger", name = "단검",
             damage = 5, stamina = 4, reach = 1.1f, interval = .25f, hitDelay = .1f, carryScale = 1f, alwaysDrawn = true,
             art = "04_Weapons/dagger", grip = new Vector2(78, 78) },
-        // 명검: 1타 13, 2타 15, 3타 18 / 스테미너 10 / 사거리 1.4칸 / 한 타 0.35초 / 들판 몹 1% 드랍
+        // 명검: 1타 13, 2타 15, 3타 18 / 스테미너 10 / 사거리 1.4칸 / 한 타 0.35초 / 들판 몹 1%, 후반 몹 3% 드랍
         ["myeonggeom"] = new Stats { id = "myeonggeom", name = "명검", combo = true,
             damage = 18, comboDamage = new[] { 13, 15, 18 }, comboInterval = .4f,
-            stamina = 10, reach = 1.4f, carryScale = 1.84f, dropChance = .01f,
+            stamina = 10, reach = 1.4f, carryScale = 1.84f, dropChance = .01f, lateDropChance = .03f,
             art = "04_Weapons/myeonggeom", sheathedArt = "04_Weapons/myeonggeom_sheathed", grip = new Vector2(126, 150) },
         // 도깨비 방망이(거대 둔기): 데미지 26 / 스테미너 24 / 사거리 1.6칸 / 0.9초마다 / 도깨비를 정화하면 남김
         //   그림은 make_clubs.py, 쥐는 점은 감은 천의 가운데
@@ -75,6 +76,18 @@ public class Weapon : MonoBehaviour
             damage = 32, stamina = 24, reach = 1.6f, interval = .9f, hitDelay = .45f, carryScale = 1.9f, alwaysDrawn = true,
             art = "04_Weapons/dokkaebi_club_blood", grip = new Vector2(142, 142) },
     };
+
+    // 몹이 쓰러진 자리에서 무기마다 확률을 굴려, 아직 없고 땅에도 없는 무기를 떨어뜨린다.
+    //   `late`: 한양 가는 길(역참·무덤길)의 몹. 좋은 무기가 더 잘 나온다(lateDropChance).
+    public static void RollDrops(Combat combat, Vector3 at, bool late)
+    {
+        foreach (var w in All.Values)
+        {
+            float chance = late && w.lateDropChance > 0 ? w.lateDropChance : w.dropChance;
+            if (chance > 0 && Random.value < chance && !WeaponPickup.Owned(w.id) && !WeaponPickup.Lying(w.id))
+                WeaponPickup.Drop(combat, w.id, at);
+        }
+    }
 
     // id로 무기 정보 찾기 (모르는 id면 환도)
     public static Stats Get(string id) => id != null && All.TryGetValue(id, out var s) ? s : All["hwando"];

@@ -13,8 +13,9 @@ public class Camp : MonoBehaviour
     // 들판 유령이 떨어뜨리는 엽전: 1~10문, 아래 비율대로 무작위 (비율 합이 100이 아니어도 됨)
     static readonly int[] CoinAmounts = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
     static readonly float[] CoinWeights = { 22f, 18f, 15f, 12f, 10f, 8f, 7f, 5f, 2.5f, .5f };
-     // 나루터 물귀신이 떨어뜨리는 엽전: 1~10문
-        static readonly float[] RiverCoinWeights = { 24.5f, 22.8f, 15f, 11f, 9f, 7f, 5f, 3.6f, 1.8f, .3f };
+    // 나루터 물귀신이 떨어뜨리는 엽전: 1~10문에 RiverCoinBonus를 더한다(무기는 물에 빠지므로 떨어뜨리지 않는 대신).
+    public const int RiverCoinBonus = 3;
+    static readonly float[] RiverCoinWeights = { 24.5f, 22.8f, 15f, 11f, 9f, 7f, 5f, 3.6f, 1.8f, .3f };
     static int RollCoins(float[] weights)
     {
         float total = 0;
@@ -56,7 +57,7 @@ public class Camp : MonoBehaviour
         public float respawnAt = -1;   // 이 시각에 다시 나타남 (-1이면 안 나타남)
     }
     public const float RespawnDelay = 2f;   // 들판 몹이 죽고 다시 나타나기까지(초)
-    public const int SealKills = 15;       // 이만큼 쓰러뜨리면 비석 길 봉인이 풀림 (유령은 계속 되살아나므로 수로 센다)
+    public const int SealKills = 10;       // 이만큼 쓰러뜨리면 비석 길 봉인이 풀림 (유령은 계속 되살아나므로 수로 센다)
     public int Kills { get; private set; }  // 지금까지 쓰러뜨린 수
     public bool Cleared => Kills >= SealKills;  // 봉인이 풀렸는가(비석 터로 가고 비석을 살필 수 있음)
     public readonly List<Mob> mobs = new List<Mob>();
@@ -67,7 +68,7 @@ public class Camp : MonoBehaviour
     public void Initialize(Combat owner, Sprite sprite)
     {
         combat = owner;
-        Spawn(sprite, "일반 몬스터", new[] { -18f, -26f, -34f });
+        Spawn(sprite, "일반 몬스터", new[] { -16f, -22f, -28f, -34f });
         gate = new GameObject("비석 길 봉인");
         gate.transform.SetParent(transform);
         gate.transform.position = new Vector3(WorldBuilder.GateX, 9.5f, 0);
@@ -95,7 +96,7 @@ public class Camp : MonoBehaviour
         combat = owner; river = true; coins = CoinsPerWaterGhost;
         minX = WorldBuilder.RiverLeft - 1; maxX = WorldBuilder.RiverRight + 1;
         body = new Color(.25f,.4f,.55f); tint = new Color(.62f,.82f,1f);
-        Spawn(sprite, "물귀신", new[] { 84f, 90f, 96f });
+        Spawn(sprite, "물귀신", new[] { 83f, 88f, 93f, 98f });
         ResetCamp();
     }
     // 한양 가는 길(역참, 무덤길)의 유령: 다른 몬스터와 섞여 그 맵을 지킨다. 들판 유령처럼 한 번 쓰러지면 끝.
@@ -184,22 +185,21 @@ public class Camp : MonoBehaviour
             GameAudio.Play(GameAudio.Sfx.GhostDie);
             m.vanishAt = Time.time + 1.5f;
             Kills++;
+            if (combat != null) combat.FellMonster(at.x);
             JinaItems.ForgetMob(m);
             JinaItems.RollDrops(at);
-            // 들판 몹: 4~10 무작위 (Random.Range의 끝 숫자는 포함 안 돼서 +1)
+            // 들판 몹: 6~12 무작위 (Random.Range의 끝 숫자는 포함 안 돼서 +1)
             if (combat != null) combat.GainExp(river ? Combat.WaterGhostExp : road ? Combat.RoadGhostExp : Random.Range(Combat.GhostExpMin, Combat.GhostExpMax + 1));
             if (!river) m.respawnAt = Time.time + RespawnDelay;
-            // 들판 몹: 무기 표(Weapon.cs)의 dropChance 확률로, 아직 없고 땅에도 없는 무기를 떨어뜨림
-            if (!river)
-                foreach (var w in Weapon.All.Values)
-                    if (w.dropChance > 0 && Random.value < w.dropChance && !WeaponPickup.Owned(w.id) && !WeaponPickup.Lying(w.id))
-                        WeaponPickup.Drop(combat, w.id, at);
+            // 무기 표(Weapon.cs)의 확률로 무기를 떨어뜨림. 한양 가는 길의 유령은 후반 확률(lateDropChance).
+            // 물귀신은 강 위에 떠 있어 무기가 물에 빠지므로 떨어뜨리지 않는다(대신 엽전을 더 준다).
+            if (!river) Weapon.RollDrops(combat, at, road);
             // 넋이 빠져나오고, 갖고 있던 동전이 반짝인다.
             JinaFx.Rise(at, 12, river ? new Color(.7f, .9f, 1) : new Color(.86f, .72f, 1), .4f, 2.2f, 1.1f);
             JinaFx.Dots(at, 7, new Color(1, .84f, .4f), 2.6f, .55f, 0, 6);
             JinaFx.Stop(.08f);
             // 들판 유령은 1~10문 무작위, 물귀신은 원래대로
-            int gain = RollCoins(river ? RiverCoinWeights : CoinWeights);
+            int gain = river ? RollCoins(RiverCoinWeights) + RiverCoinBonus : RollCoins(CoinWeights);
             if (combat != null) { combat.FindCoins(gain); if (river) combat.FellWaterGhost(); }
             JinaFx.Word(at + Vector3.up * 1.2f, "+" + gain + "문", new Color(1f, .84f, .3f), 22);
         }

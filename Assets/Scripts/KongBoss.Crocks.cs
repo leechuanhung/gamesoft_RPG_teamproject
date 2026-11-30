@@ -99,7 +99,7 @@ public partial class KongBoss
             var h = honey[i]; var p = h.art.transform.position;
             if (h.vy != 0 || p.y > h.floor) { h.vy -= 20 * dt; p.y = Mathf.Max(h.floor, p.y + h.vy * dt); if (p.y <= h.floor) h.vy = 0; }
             h.art.transform.position = p;
-            if (!h.art.bounds.Intersects(him) || combat.PlayerHealth >= Combat.MaxPlayerHealth) continue;
+            if (!h.art.bounds.Intersects(him) || combat.PlayerHealth >= combat.MaxHealth) continue;
             combat.RestoreHealth(HoneyHeal);
             GameAudio.Play(GameAudio.Sfx.Heal);
             NoticeAt = Time.time; notice = "꿀 한 종지를 들이켰습니다. 체력 +" + HoneyHeal;

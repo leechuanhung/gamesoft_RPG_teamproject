@@ -11,12 +11,20 @@ public partial class Combat
     public const int StaminaPerLevel = 5;     // 레벨업마다 최대 스테미너 증가
     public const float StaminaRegenPer10Levels = .5f;   // 10레벨마다 스테미너 회복 증가(초당)
     // 몹을 쓰러뜨리면 얻는 경험치
-    public const int GhostExpMin = 4, GhostExpMax = 10;   // 들판 몹: 4~10 중 무작위 (모두 같은 확률)
+    public const int GhostExpMin = 6, GhostExpMax = 12;   // 들판 몹: 6~12 중 무작위 (모두 같은 확률)
     public const int WaterGhostExp = 20;      // 나루터 물귀신
     // 한양 가는 길의 몬스터(RoadMobs)와 보스를 해결하면 얻는 경험치(토벌이든 정화든 같다)
     public const int WispExp = 10, BruteExp = 20, RoadGhostExp = 12;
     public static readonly int[] SoldierExp = { 0, 10, 15, 20 };   // 관군 무장 단계별
     public const int DokkaebiExp = 100, KongExp = 150;
+    // 보스를 해결하면 얻는 엽전: 토벌하면 이만큼, 정화하면 절반(좌의정은 정화가 없어 주지 않는다).
+    public const int DokkaebiCoins = 60, KongCoins = 100;
+    // 보스가 남긴 엽전을 줍는다: 알림과 머리 위 글자.
+    public void BossCoins(int amount, Vector3 at, string note)
+    {
+        FindCoins(amount, note);
+        JinaFx.Word(at + Vector3.up * 2.4f, "+" + amount + "문", new Color(1f, .84f, .3f), 26);
+    }
     // 레벨에 따른 공격력·방어력: 2레벨마다 공격력 +1(Lv.3 +1, Lv.5 +2 …), 5레벨마다 방어력 +1(Lv.6 +1, Lv.11 +2 …)
     public const int LevelsPerAttack = 2, LevelsPerDefense = 5;
 
