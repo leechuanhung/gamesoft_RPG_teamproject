@@ -8,6 +8,8 @@ using UnityEngine;
 //   그림자 손(Hands): 웅덩이에서 뻗은 손이 선비 발밑에서 솟는다. 솟을 자리가 먼저 검게 번진다.
 //   엽전 토하기(Coins): 갈라진 얼굴에서 엽전을 부채꼴로 토해 낸다.
 // 체력이 절반 아래면 어둠이 짙어지고(Dark) 몸이 커지며 더 빨라진다. 선악이 음수면 관군이 한 무리 더 온다.
+// 선비가 누각 밖으로 달아나면 과거장 앞을 지나 한양 거리 끝(MinX)까지 쫓아온다. 공격은 선비만 가리지 않아서(Collateral)
+// 닿은 한양 사람은 죽고(HanyangTown.Strike, 선악 −10) 도성 관군이 나선다(RoadMobs.CallGuards). 관군은 한 방에 쓰러진다.
 public partial class FinalBoss
 {
     public enum Move { None, Sweep, Slam, Ink, Hands, Coins }
@@ -17,7 +19,11 @@ public partial class FinalBoss
     public float DarkAt { get; private set; } = -1;
     public float Size => Dark ? 1.12f : 1f;
     public const int SweepAttack = 22, SlamAttack = 28, InkAttack = 16, HandAttack = 18, CoinAttack = 10;
-    public const float MinX = WorldBuilder.ManorStart + 2.5f, MaxX = WorldBuilder.ManorEnd - 2.5f, Glide = 1.2f;
+    public const float MinX = WorldBuilder.GraveEnd + 2.5f, MaxX = WorldBuilder.ManorEnd - 2.5f, Glide = 1.2f;
+    // 선비가 멀어지면(RushFrom 넘게) 그림자를 타고 빨리 쫓아오고, AttackRange 안에 들어야 공격한다.
+    public const float Rush = 5.5f, RushFrom = 9f, AttackRange = 12f;
+    // 곁에(Bystander 안) 선비보다 가까운 한양 사람이 있으면 그 사람에게 팔을 휩쓴다.
+    public const float Bystander = 4.5f;
     // 동작마다 준비(앞)와 전체 길이.
     public static float Windup(Move m) => m == Move.Sweep ? .75f : m == Move.Slam ? .95f : m == Move.Ink ? .5f : m == Move.Hands ? .4f : .45f;
     public static float Length(Move m) => m == Move.Sweep ? 1.35f : m == Move.Slam ? 1.6f : m == Move.Ink ? 1.2f : m == Move.Hands ? 1.1f : 1f;
@@ -59,7 +65,8 @@ public partial class FinalBoss
         JinaFx.Shock(Feet, 2.6f);
         var mobs = combat.Mobs;
         int rank = RoadMobs.Rank(combat.Quest != null ? combat.Quest.progress.Honor : 0);
-        if (mobs != null && rank > 0) mobs.CallSquad(Maps.Index(Home), rank, WorldBuilder.ManorStart + .8f, WorldBuilder.ManorEnd - 1.5f, "대감마님을 지켜라! 역적의 목을 베라!", 1);
+        int map = Maps.Index(Feet.x);   // 누각 밖까지 쫓아왔으면 그 맵에
+        if (mobs != null && rank > 0) mobs.CallSquad(map, rank, Maps.All[map].left + .8f, Maps.All[map].right - 1.5f, "대감마님을 지켜라! 역적의 목을 베라!", 1);
     }
 
     Vector3 Player => combat.player.transform.position;
@@ -71,11 +78,17 @@ public partial class FinalBoss
         if (Doing == Move.None)
         {
             Facing = PlayerX >= Feet.x ? 1 : -1;
-            // 선비와 4칸쯤 떨어져 미끄러진다.
-            float want = PlayerX - Facing * 4.2f;
-            float x = Mathf.Clamp(Mathf.MoveTowards(Feet.x, want, Glide * (Dark ? 1.4f : 1) * dt), MinX, MaxX);
+            // 선비와 4칸쯤 떨어져 미끄러진다. 멀리 달아나면 그림자를 타고 빨리 쫓는다.
+            float want = PlayerX - Facing * 4.2f, away = Mathf.Abs(PlayerX - Feet.x);
+            bool rushing = away > RushFrom;
+            float x = Mathf.Clamp(Mathf.MoveTowards(Feet.x, want, (rushing ? Rush : Glide * (Dark ? 1.4f : 1)) * dt), MinX, MaxX);
             transform.position = new Vector3(x, WorldBuilder.Top(x), 0);
-            if (Time.time >= nextMoveAt) Begin(Pick());
+            if (rushing && Time.frameCount % 3 == 0) JinaFx.Rise(Feet + Vector3.up * .2f, 1, new Color(.1f, .05f, .14f, .85f), 1.4f, 1.2f, .7f);
+            if (Time.time < nextMoveAt || away >= AttackRange) return;
+            // 선비보다 가까이 한양 사람이 있으면 그 사람을 휩쓴다.
+            float? near = combat.Town != null ? combat.Town.NearestAlive(Feet.x, Bystander) : null;
+            if (near.HasValue && Mathf.Abs(near.Value - Feet.x) < away) { Begin(Move.Sweep); Facing = near.Value >= Feet.x ? 1 : -1; }
+            else Begin(Pick());
             return;
         }
         float t = Time.time - MoveAt, was = t - dt;
@@ -83,10 +96,11 @@ public partial class FinalBoss
         switch (Doing)
         {
             case Move.Sweep:
-                if (t >= w && t < w + .45f && !struck)
+                if (t >= w && t < w + .45f)
                 {
                     var reach = new Bounds(Feet + new Vector3(Facing * 3.4f * Size, .25f, 0), new Vector3(5.6f * Size, .9f, 1));
-                    if (reach.Intersects(PlayerBox)) { combat.HurtPlayer(SweepAttack); struck = true; }
+                    Collateral(reach);
+                    if (!struck && reach.Intersects(PlayerBox)) { combat.HurtPlayer(SweepAttack); struck = true; }
                 }
                 if (was < w && t >= w) { GameAudio.PlayAt(GameAudio.Sfx.FbSweep, Feet); JinaFx.Dust(Feet + Vector3.right * Facing * 2, Facing * 2, 1.4f); JinaFx.Dust(Feet + Vector3.right * Facing * 4.5f, Facing * 2, 1.2f); View.Shake(.06f, .3f); }
                 break;
@@ -105,6 +119,7 @@ public partial class FinalBoss
                     View.Shake(.2f, .5f); JinaFx.Stop(.05f);
                     sealMark.transform.position = new Vector3(at.x, WorldBuilder.Top(at.x) + .02f, 0); sealMarkUntil = Time.time + 2f;
                     var p = Player;
+                    Collateral(new Bounds(new Vector3(at.x, WorldBuilder.Top(at.x) + .65f, 0), new Vector3(4.8f * Size, 1.3f, 1)));
                     if (Mathf.Abs(p.x - at.x) < 2.4f * Size && p.y < WorldBuilder.Top(at.x) + 1.3f) combat.HurtPlayer(SlamAttack);
                 }
                 break;
@@ -116,7 +131,7 @@ public partial class FinalBoss
                     for (int i = 0; i < n; i++)
                     {
                         float x = i == 0 ? PlayerX : PlayerX + Random.Range(-4.5f, 4.5f);
-                        Drop(Mathf.Clamp(x, WorldBuilder.ManorStart + .5f, WorldBuilder.ManorEnd - .5f), .7f + i * .12f);
+                        Drop(Arena(x), .7f + i * .12f);
                     }
                 }
                 break;
@@ -125,7 +140,7 @@ public partial class FinalBoss
                 {
                     GameAudio.PlayAt(GameAudio.Sfx.FbHands, Feet);
                     int n = Dark ? 5 : 3;
-                    for (int i = 0; i < n; i++) Hand(Mathf.Clamp(PlayerX + (i - n / 2) * 1.8f, WorldBuilder.ManorStart + .5f, WorldBuilder.ManorEnd - .5f), .75f + Mathf.Abs(i - n / 2) * .1f);
+                    for (int i = 0; i < n; i++) Hand(Arena(PlayerX + (i - n / 2) * 1.8f), .75f + Mathf.Abs(i - n / 2) * .1f);
                 }
                 break;
             case Move.Coins:
@@ -158,6 +173,14 @@ public partial class FinalBoss
         return pick;
     }
     Move lastMove = Move.None;
+    // 먹물과 그림자 손이 떨어지는 범위: 한양 거리 끝부터 누각 끝까지.
+    static float Arena(float x) => Mathf.Clamp(x, WorldBuilder.GraveEnd + .5f, WorldBuilder.ManorEnd - .5f);
+    // 공격이 닿은 곳의 한양 사람과 도성 관군.
+    void Collateral(Bounds area)
+    {
+        if (combat.Town != null) combat.Town.Strike(area);
+        if (combat.Mobs != null) combat.Mobs.StruckByBoss(area);
+    }
     void Begin(Move m)
     {
         Doing = m; lastMove = m; MoveAt = Time.time; moveCount++; struck = false;
@@ -214,6 +237,7 @@ public partial class FinalBoss
                 {
                     s.art.enabled = true;
                     s.pos += s.vel * dt;
+                    Collateral(new Bounds(s.pos, new Vector3(1.1f, .6f, 1)));
                     if (!s.hit && Mathf.Abs(s.pos.x - box.center.x) < .55f && s.pos.y < box.max.y && s.pos.y > box.min.y) { combat.HurtPlayer(InkAttack); s.hit = true; done = true; }
                     float ground = WorldBuilder.Top(s.pos.x);
                     if (s.pos.y <= ground + .1f) { done = true; GameAudio.PlayAt(GameAudio.Sfx.FbInkDrop, s.pos); JinaFx.Dots(new Vector3(s.pos.x, ground + .1f, 0), 8, new Color(.14f, .1f, .18f), 2.4f, .35f); }
@@ -230,6 +254,7 @@ public partial class FinalBoss
                     s.art.enabled = true;
                     s.art.transform.position = new Vector3(s.pos.x, s.pos.y - 1.2f * (1 - rise), 0);
                     var hand = new Bounds(new Vector3(s.pos.x, s.pos.y + .65f, 0), new Vector3(.7f, 1.3f, 1));
+                    if (rise > .5f) Collateral(hand);
                     if (!s.hit && rise > .5f && hand.Intersects(box)) { combat.HurtPlayer(HandAttack); s.hit = true; }
                     if (Time.time >= s.until) done = true;
                 }
@@ -238,6 +263,7 @@ public partial class FinalBoss
             {
                 s.vel.y -= 6f * dt;
                 s.pos += s.vel * dt;
+                Collateral(new Bounds(s.pos, new Vector3(.3f, .3f, 1)));
                 if (box.Contains(new Vector3(s.pos.x, s.pos.y, box.center.z))) { combat.HurtPlayer(CoinAttack); done = true; }
                 if (s.pos.y < WorldBuilder.Top(s.pos.x) || Time.time > s.until) done = true;
             }

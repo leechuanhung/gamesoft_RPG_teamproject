@@ -37,7 +37,7 @@ public class JinaItem : ItemData
         switch (effect)
         {
             case Effect.Heal:
-                if (combat.PlayerHealth >= Combat.MaxPlayerHealth) { message = "기운이 이미 넘칩니다."; return false; }
+                if (combat.PlayerHealth >= combat.MaxHealth) { message = "기운이 이미 넘칩니다."; return false; }
                 int before = combat.PlayerHealth; combat.RestoreHealth(amount);
                 message = ItemName + "을(를) 먹었습니다. 체력 +" + (combat.PlayerHealth - before); return true;
             case Effect.Arrows:
@@ -66,9 +66,9 @@ public static class JinaItems
 {
     public static readonly JinaItem[] All =
     {
-        JinaItem.Make("misutgaru", "미숫가루", "볶은 곡식을 곱게 빻아 담은 주머니. 먼 길 떠나는 자식의 봇짐에 어미가 넣어 주던 것이다. 길 위에서 쓰러진 선비들의 봇짐에도 빈 주머니만은 남아 있었다고 한다.\n체력 +20", JinaItem.Effect.Heal, 20, 4, 10),
-        JinaItem.Make("jumeokbap", "주먹밥", "주막 주모가 김을 둘러 꼭꼭 뭉친 주먹밥. 고개 너머로 떠나는 길손마다 하나씩 쥐여 보냈다. 주모는 돌아오는 얼굴을 세지 않는다. 세다 보면 밥을 지을 수 없기 때문이다.\n체력 +40", JinaItem.Effect.Heal, 40, 7, 10),
-        JinaItem.Make("cheongsimhwan", "청심환", "금박을 입힌 귀한 환약. 본디 궁중 내의원에서만 빚던 것이다. 어린 임금이 즉위한 해부터 저잣거리에 흘러나오기 시작했는데, 그 값을 누가 치렀는지는 아무도 묻지 않았다.\n체력 +60", JinaItem.Effect.Heal, 60, 13, 5),
+        JinaItem.Make("misutgaru", "미숫가루", "볶은 곡식을 곱게 빻아 담은 주머니. 먼 길 떠나는 자식의 봇짐에 어미가 넣어 주던 것이다. 길 위에서 쓰러진 선비들의 봇짐에도 빈 주머니만은 남아 있었다고 한다.\n체력 +25", JinaItem.Effect.Heal, 25, 4, 10),
+        JinaItem.Make("jumeokbap", "주먹밥", "주막 주모가 김을 둘러 꼭꼭 뭉친 주먹밥. 고개 너머로 떠나는 길손마다 하나씩 쥐여 보냈다. 주모는 돌아오는 얼굴을 세지 않는다. 세다 보면 밥을 지을 수 없기 때문이다.\n체력 +50", JinaItem.Effect.Heal, 50, 7, 10),
+        JinaItem.Make("cheongsimhwan", "청심환", "금박을 입힌 귀한 환약. 본디 궁중 내의원에서만 빚던 것이다. 어린 임금이 즉위한 해부터 저잣거리에 흘러나오기 시작했는데, 그 값을 누가 치렀는지는 아무도 묻지 않았다.\n체력 +80", JinaItem.Effect.Heal, 80, 13, 5),
         JinaItem.Make("arrows", "화살 꾸러미", "삼끈으로 묶은 화살 다섯 대. 깃은 봉화 산성 수비군이 쓰던 꿩 깃이다. 봉홧불이 꺼진 뒤로 산성의 화살은 쏠 곳을 잃고 장터로 흘러나왔다.\n화살 +5", JinaItem.Effect.Arrows, 5, 5, 10),
         JinaItem.Make("ward", "액막이 부적", "붉은 주사로 글자를 그린 작은 부적. 서낭당 무녀가 길손에게 나누어 주던 것이다. 액은 막아도 업은 막지 못하니, 한 번 막고 나면 스스로 타 버린다.\n다음에 받는 공격 한 번을 막는다", JinaItem.Effect.Ward, 1, 12, 3),
         JinaItem.Make("jipsin", "날랜 짚신", "볏짚을 촘촘히 삼은 새 짚신. 걸음이 가벼운 것은 신이 좋아서가 아니라, 아직 길의 무게를 모르기 때문이다. 오래 신으면 해진다.\n15초 동안 이동이 빨라진다", JinaItem.Effect.Haste, 15, 10, 3),

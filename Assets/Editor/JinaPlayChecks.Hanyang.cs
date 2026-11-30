@@ -99,6 +99,19 @@ public static partial class JinaPlayChecks
         brute.windup=Time.time-.01f; wisp.windup=Time.time-.01f; Call(mobs);
         Check(RoadMobs.Pose(brute)=="slam" && RoadMobs.Pose(wisp)=="dash" && combat.PlayerHealth==before-RoadMobs.BruteAttack,"The smash lands; the wisp streaks at him");
         Capture("road-station-monsters",new Vector3(player.position.x,1.6f,-10),3.5f);
+        // The child's errand counts every fall on the grave road, even though the mob rises again two seconds later.
+        combat.Restart();
+        var side=combat.SideQuests;
+        Check(side.AnswerChild(true).StartsWith("정말요") && side.IsActive("grave_child"),"The child's errand is taken");
+        RoadMobs.Mob ghoul=null, stationMob=null;
+        foreach(var m in mobs.mobs) { if(!m.soldier && m.map==10 && ghoul==null) ghoul=m; if(!m.soldier && m.map==9 && stationMob==null) stationMob=m; }
+        for(int i=0;i<9;i++) { mobs.Hit(ghoul,999); ghoul.downAt=Time.time-RoadMobs.DownLength-1; Call(mobs); }
+        mobs.Hit(stationMob,999);
+        Check(ghoul.Alive && side.Capture().childKills==9,"Risen mobs keep their count; the station does not count");
+        mobs.Hit(ghoul,999);
+        Check(side.Capture().childKills==10,"The tenth fall on the grave road fulfils the errand");
+        combat.Restart();
+        Check(!side.IsActive("grave_child") && side.Capture().childKills==0,"Restart clears the errand");
 
         // ── The beacon fortress ──
         combat.Restart();
@@ -194,6 +207,62 @@ public static partial class JinaPlayChecks
         Capture("road-final-soldiers",new Vector3(WorldBuilder.OfficialX-4,2.2f,-10),5f);
         boss.Damage(FinalBoss.MaxHealth+FinalBoss.Defense);
         Check(mobs.SoldiersAlive(13)==0,"When he falls the soldiers withdraw");
+
+        // He follows the seonbi out into the city. Townsfolk caught in his blows die (−10 each) and the guards come out:
+        // with honour not negative they strike only him, at half damage, and his blows fell them at once.
+        combat.Restart(); q.AddHonor(30);
+        var city=combat.Town; var errand=combat.SideQuests;
+        int mudang=System.Array.FindIndex(HanyangTown.People,p=>p.who==HanyangTown.Who.Mudang), ai=System.Array.FindIndex(HanyangTown.People,p=>p.who==HanyangTown.Who.Ai);
+        float mx=HanyangTown.People[mudang].x;
+        Goto(WorldBuilder.OfficialX-3); Call(boss);
+        while(boss.Now==FinalBoss.Phase.Banquet) boss.NextLine();
+        Set(boss,"<ChangedAt>k__BackingField",Time.time-FinalBoss.ChangeLength-.01f); Call(boss);
+        int atTable=q.Honor;
+        Check(errand.AnswerChild(true).StartsWith("정말요"),"The child's errand is taken before the town fight");
+        Goto(mx-6); Set(boss,"nextMoveAt",Time.time+99f); float bossWas=boss.Feet.x; Call(boss);
+        Check(boss.Feet.x<bossWas && FinalBoss.MinX<WorldBuilder.CityEnd,"He glides after him out of the manor, as far as the city");
+        Check(city.Near()<0 && !combat.Tavern.Near,"No talk and no shop while he is loose in the city");
+        boss.transform.position=new Vector3(mx+2,WorldBuilder.Top(mx+2),0); Set(boss,"nextMoveAt",0f); Call(boss);
+        Check(boss.Doing==FinalBoss.Move.Sweep && boss.Facing==-1,"With a townsperson nearer than the seonbi, he sweeps at them");
+        Set(boss,"<MoveAt>k__BackingField",Time.time-FinalBoss.Windup(FinalBoss.Move.Sweep)-.01f); Set(combat,"invulnerableUntil",0f);
+        before=combat.PlayerHealth; Call(boss);
+        Check(city.IsDead(HanyangTown.Who.Mudang) && city.Lost==1 && q.Honor==atTable-HanyangTown.LostHonor && combat.PlayerHealth==before,"The mudang is caught in the sweep: honour −10");
+        int guards=0; RoadMobs.Mob guardBlade=null;
+        foreach(var m in mobs.mobs) if(m.guard) { guards++; if(m.kind==RoadMobs.Kind.Blade && guardBlade==null) guardBlade=m; }
+        var (ab,aw)=RoadMobs.Squad(RoadMobs.AllyRank);
+        Check(mobs.GuardsCalled && !mobs.GuardsHostile && mobs.Shout==RoadMobs.GuardsAlly && guards==ab+aw+2,"The guards and the two constables come out against him");
+        int guardHp=guardBlade.hp; mobs.Hit(guardBlade,99);
+        Check(guardBlade.hp==guardHp,"The seonbi's blows pass his allies by");
+        int bossHp=boss.Health; boss.SoldierHit(RoadMobs.SoldierAttack[3],boss.Feet.x-1);
+        Check(boss.Health==bossHp-FinalBoss.SoldierDamage(RoadMobs.SoldierAttack[3]) && FinalBoss.SoldierDamage(RoadMobs.SoldierAttack[3])<Combat.CalcDamage(RoadMobs.SoldierAttack[3],FinalBoss.Defense),"A soldier's blow does him only half");
+        foreach(var m in mobs.mobs) if(m!=guardBlade && m.soldier) m.pos=new Vector3(m.home+60,0,0);
+        guardBlade.pos=new Vector3(boss.Feet.x-1.2f,WorldBuilder.Top(boss.Feet.x-1.2f),0); guardBlade.ready=0;
+        Call(mobs); guardBlade.windup=Time.time-.01f; Call(mobs);
+        bossHp=boss.Health; before=combat.PlayerHealth; Call(mobs);
+        Check(boss.Health<bossHp && combat.PlayerHealth==before,"An allied guard cuts at the councillor, not the seonbi");
+        mobs.StruckByBoss(guardBlade.Body);
+        Check(!guardBlade.Alive,"One blow of his fells a guard");
+        city.Strike(new Bounds(new Vector3(HanyangTown.People[ai].x,0,0),new Vector3(.4f,6,1)));
+        Check(city.IsDead(HanyangTown.Who.Ai) && !errand.IsActive("grave_child") && !errand.CanOfferChild,"The child dies: the errand cannot be done");
+        q.AddHonor(-100); Call(mobs);
+        Check(mobs.GuardsHostile && mobs.Shout==RoadMobs.GuardsTurn,"Honour turns negative: the guards cry out and turn on the seonbi too");
+        RoadMobs.Mob turned=null; foreach(var m in mobs.mobs) if(m.guard && m.Alive) { turned=m; break; }
+        guardHp=turned.hp; mobs.Hit(turned,99);
+        Check(turned.hp<guardHp,"…and can be struck back");
+        Call(town,"LateUpdate");
+        Capture("road-final-city",new Vector3(mx,1.6f,-10),5f);
+        combat.RestartOnRoad();
+        Check(!city.IsDead(HanyangTown.Who.Mudang) && !city.IsDead(HanyangTown.Who.Ai) && city.Lost==0 && !mobs.GuardsCalled && q.Honor==atTable && errand.IsActive("grave_child"),"Rising at the manor: the townsfolk live again, honour and the errand as they were");
+        // Negative honour from the start: the guards come against both at once, and leave when he falls.
+        combat.Restart(); q.SacrificeElder();
+        Goto(WorldBuilder.OfficialX-3); Call(boss);
+        while(boss.Now==FinalBoss.Phase.Banquet) boss.NextLine();
+        Set(boss,"<ChangedAt>k__BackingField",Time.time-FinalBoss.ChangeLength-.01f); Call(boss);
+        int yusaeng=System.Array.FindIndex(HanyangTown.People,p=>p.who==HanyangTown.Who.Yusaeng1);
+        city.Strike(new Bounds(new Vector3(HanyangTown.People[yusaeng].x,0,0),new Vector3(.4f,6,1)));
+        Check(mobs.GuardsCalled && mobs.GuardsHostile && mobs.Shout==RoadMobs.GuardsFoe,"Wicked: the guards come for the councillor and the seonbi both");
+        boss.Damage(FinalBoss.MaxHealth+FinalBoss.Defense);
+        Check(mobs.mobs.TrueForAll(m=>!m.guard || m.leaving || !m.Alive),"When he falls the guards withdraw");
 
         // The road checkpoint: struck down on the road, he rises at the last place it saved, honour as it was.
         combat.Restart();

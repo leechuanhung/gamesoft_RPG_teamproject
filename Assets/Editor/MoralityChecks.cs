@@ -26,15 +26,15 @@ public static class MoralityChecks
         var camp = new GameObject("Camp verification").AddComponent<Camp>();
         camp.Initialize(null, AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Art/Square.png"));
         var gate = camp.GetComponentInChildren<BoxCollider2D>();
-        Require(camp.Remaining == 3 && gate.gameObject.activeSelf, "Gate starts closed");
-        for (int i = 0; i < 2; i++) for (int hp = 0; hp < Camp.GhostHealth; hp++) camp.Hit(camp.mobs[i]);
+        Require(camp.Remaining == 4 && gate.gameObject.activeSelf, "Gate starts closed");
+        for (int i = 0; i < 3; i++) for (int hp = 0; hp < Camp.GhostHealth; hp++) camp.Hit(camp.mobs[i]);
         Require(camp.Remaining == 1 && gate.gameObject.activeSelf, "Last monster still blocks passage");
-        for (int hp = 0; hp < Camp.GhostHealth; hp++) camp.Hit(camp.mobs[2]);
+        for (int hp = 0; hp < Camp.GhostHealth; hp++) camp.Hit(camp.mobs[3]);
         Require(camp.Remaining == 0 && gate.gameObject.activeSelf, "One round of ghosts does not open the gate");
         while (camp.Kills < Camp.SealKills) { var m = camp.mobs[0]; m.hp = Camp.GhostHealth; for (int hp = 0; hp < Camp.GhostHealth; hp++) camp.Hit(m); }
         Require(!gate.gameObject.activeSelf && camp.Cleared && camp.Kills == Camp.SealKills, "Enough kills open the gate");
         camp.ResetCamp();
-        Require(camp.Remaining == 3 && gate.gameObject.activeSelf, "Restart restores gate and monsters");
+        Require(camp.Remaining == 4 && gate.gameObject.activeSelf, "Restart restores gate and monsters");
         // 몬스터에게는 방어력이 있다: 한 번에 깎이는 양은 칼 피해에서 방어력을 뺀 만큼.
         int cut = Combat.CalcDamage(Combat.SwordDamage, Combat.MonsterDefense);
         camp.Hit(camp.mobs[0], Combat.SwordDamage);

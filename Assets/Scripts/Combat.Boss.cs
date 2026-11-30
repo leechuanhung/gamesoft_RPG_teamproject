@@ -200,6 +200,7 @@ public partial class Combat
         if (EnemyDefeated || Quest == null || !Quest.progress.Resolve(true)) return false;
         PurifiedAt = Time.time;
         GainExp(DokkaebiExp);
+        BossCoins(DokkaebiCoins / 2, enemy.transform.position, "정화된 도깨비가 고마움의 표시로 엽전 {0}문을 내어 주었습니다.");
         enemy.enabled = true;
         enemy.color = new Color(.8f,.2f,.25f);
         windupUntil = -1;
@@ -277,6 +278,7 @@ public partial class Combat
         if (Move != BossMove.None) EndMove(0);
         if (Quest != null) Quest.progress.Resolve(false);
         GainExp(DokkaebiExp);
+        BossCoins(DokkaebiCoins, enemy.transform.position, "쓰러진 도깨비의 품에서 엽전 {0}문이 쏟아졌습니다.");
         // 쓰러진 도깨비의 손에서 피 묻은 방망이가 떨어진다
         WeaponPickup.Drop(this, "blood_club", ClubDropAt());
     }

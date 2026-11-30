@@ -188,7 +188,7 @@ public class Hud : MonoBehaviour
     void DrawHurt()
     {
         float flash = combat.PlayerHurtAt < 0 ? 0 : Mathf.Clamp01(1 - (Time.time - combat.PlayerHurtAt) / .32f);
-        float low = combat.PlayerHealth <= Combat.MaxPlayerHealth / 4 ? .3f + .16f * Mathf.Sin(Time.time * 4.4f) : 0;
+        float low = combat.PlayerHealth <= combat.MaxHealth / 4 ? .3f + .16f * Mathf.Sin(Time.time * 4.4f) : 0;
         float a = Mathf.Max(flash * .85f, low);
         if (a <= 0) return;
         var v = JinaUI.Art("vignette");

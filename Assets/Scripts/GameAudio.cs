@@ -158,9 +158,9 @@ public class GameAudio : MonoBehaviour
             if (kong.Now == KongBoss.Phase.Fighting) return "bgm_kong_fight";
         }
         var final = combat.FinalBoss;
-        if (final != null && map == 13)
+        if (final != null && map >= 11 && map <= 13)   // 한양 거리·과거장 앞까지 쫓아오면 거기서도
         {
-            if (final.Now == FinalBoss.Phase.Changing || final.Now == FinalBoss.Phase.Slain) return null;
+            if (map == 13 && (final.Now == FinalBoss.Phase.Changing || final.Now == FinalBoss.Phase.Slain)) return null;
             if (final.Now == FinalBoss.Phase.Fighting) return "bgm_final_fight";
         }
         switch (map)
