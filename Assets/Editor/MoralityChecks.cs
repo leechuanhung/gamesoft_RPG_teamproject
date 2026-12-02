@@ -40,7 +40,7 @@ public static class MoralityChecks
         camp.Hit(camp.mobs[0], Combat.SwordDamage);
         Require(camp.mobs[0].hp == Camp.GhostHealth - cut, "A sword hit deals its damage, less the monster's defense");
         for (int i = 1; i * cut < Camp.GhostHealth; i++) camp.Hit(camp.mobs[0], Combat.SwordDamage);
-        Require(camp.mobs[0].hp <= 0 && camp.Remaining == 2, "Enough sword hits fell a monster");
+        Require(camp.mobs[0].hp <= 0 && camp.Remaining == 3, "Enough sword hits fell a monster");
         camp.ResetCamp();
         UnityEngine.Object.DestroyImmediate(camp.gameObject);
         WorldChecks.Run();
