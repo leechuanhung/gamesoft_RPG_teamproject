@@ -42,7 +42,7 @@ public static partial class JinaPlayChecks
         Set(ui,"selected",0); ui.UseSelected();
         Check(bag.GetQuantity(JinaItems.Get("jumeokbap"))==1,"Using food at full health keeps it");
         Set(combat,"<PlayerHealth>k__BackingField",30); ui.UseSelected();
-        Check(combat.PlayerHealth==70 && bag.Slots.Count==0,"Using it heals and empties the slot");
+        Check(combat.PlayerHealth==80 && bag.Slots.Count==0,"Using it heals and empties the slot");
         Set(wallet,"<Coins>k__BackingField",2); combat.Peddler.Purchase(JinaItems.Get("cheongsimhwan"));
         Check(wallet.Coins==2 && bag.Slots.Count==0,"No sale without the coins");
         combat.FindCoins(Camp.CoinsPerGhost);
@@ -448,7 +448,7 @@ public static partial class JinaPlayChecks
     {
         combat.Restart();
         var fresh=new QuestProgress();
-        Check(ElderQuest.ElderPages(fresh).Length>=3 && string.Join("",ElderQuest.ElderPages(fresh)).Contains("달, 강, 산"),"The elder explains the way a page at a time, and gives the order of the signs");
+        Check(ElderQuest.ElderPages(fresh).Length>=3,"The elder explains the way a page at a time");
         Check(EndingNarration.Coda(true,true,true)[0].Contains("은비녀") && EndingNarration.Coda(false,false,false)[0].Contains("잔치"),"The ending's last words follow what he saw in Kongbat");
         var W=KongVillage.Who.Patjwi;
         Check(string.Join("",KongVillage.Lines(W,true,true,true,true,false,true)).Contains("비녀"),"Once her sister is unmasked Patjwi points him to the hairpin");

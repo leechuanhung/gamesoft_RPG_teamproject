@@ -194,6 +194,7 @@ public partial class FinalBoss : MonoBehaviour
     public bool Damage(int amount)
     {
         if (!Fighting) return false;
+        if (combat.Cheats != null) amount = combat.Cheats.Power(amount);   // 개발자 치트: 한 방
         Hurt(Combat.CalcDamage(amount + combat.BonusAttack, Defense), PlayerX < Feet.x ? 1 : -1, Color.white);
         return true;
     }
